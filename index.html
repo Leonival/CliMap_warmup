@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>CliMap – Warmup</title>
+
+<!-- Tailwind -->
+<script src="https://cdn.tailwindcss.com/3.4.16"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: { primary:'#3b82f6', secondary:'#10b981' },
+        borderRadius:{ button:'8px' }
+      }
+    }
+  };
+</script>
+
+<!-- Fonts & Icons -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/remixicon/4.6.0/remixicon.min.css">
+
+<style>
+  body{font-family:'Inter',sans-serif}
+
+  /* 选中文本复制按钮 */
+  .copy-button{
+    opacity:0; visibility:hidden; transform: translateY(-6px);
+    transition: opacity .15s ease, transform .15s ease, visibility .15s ease;
+  }
+  .copy-button.show{ opacity:1; visibility:visible; transform: translateY(0); }
+
+  /* 放大图 Overlay */
+  .map-overlay{
+    position: fixed; inset: 0; background: rgba(0,0,0,.8);
+    display: flex; align-items:center; justify-content:center;
+    z-index: 1000; opacity:0; visibility:hidden; transition: opacity .3s ease;
+  }
+  .map-overlay.show{ opacity:1; visibility:visible; }
+  .map-overlay img{
+    max-width:90vw; max-height:90vh; border-radius:12px;
+    box-shadow:0 20px 40px rgba(0,0,0,.35);
+  }
+
+  /* Chatbot 弹窗基础状态（用 JS 切换可见/定位） */
+  .chatbot-popup{
+    position: fixed;           /* 避免被父容器裁剪 */
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(4px);
+    transition: opacity .2s ease, transform .2s ease, visibility .2s ease;
+    z-index: 2000;
+  }
+  .chatbot-popup.is-visible{
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+  }
+
+  /* 打字光标 */
+  .typing-caret::after{
+    content:"";
+    display:inline-block;
+    width:8px; height:1em;
+    margin-left:2px;
+    background: currentColor;
+    opacity:.4;
+    animation: caretBlink .9s steps(1,end) infinite;
+    vertical-align:-2px;
+  }
+  @keyframes caretBlink{ 50% { opacity: 0; } }
+</style>
+</head>
+
+<body class="bg-gray-50">
+  <main id="app" class="min-h-screen"></main>
+
+  <!-- Page 1: Before_LL1 -->
+  <template id="tpl-Before_LL1">
+    <div id="page-beforell1" class="min-h-screen">
+      <div class="flex min-h-screen justify-center gap-4 px-8">
+        <!-- Progress -->
+        <div class="w-[280px] flex flex-col gap-4 mt-8">
+          <div class="bg-white rounded-lg shadow-sm p-4">
+            <h3 class="text-lg font-medium text-gray-800 mb-4">Your Progress</h3>
+            <div class="flex flex-col gap-2">
+              <a class="block" data-goto="LLM_p1">
+                <div class="bg-gray-100 rounded p-3 text-sm text-gray-600 hover:bg-gray-200 transition-colors">
+                  Next Post
+                </div>
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Main -->
+        <div class="flex-1 max-w-4xl">
+          <div class="bg-white rounded-lg shadow-sm p-6 mb-2 mt-8">
+            <div class="flex items-center gap-3 mb-6">
+              <div class="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center">
+                <i class="ri-user-3-line text-gray-600 text-xl"></i>
+              </div>
+            </div>
+
+            <!-- 可选复制 -->
+            <div class="relative mb-6" id="headline-container">
+              <p class="text-gray-700 leading-relaxed text-xl" id="headline-text">
+                Earth’s oceans are hotter than ever recorded, fueling stronger storms, rising seas, and ecosystem stress. The ocean is absorbing over 90% of global warming’s excess heat — a silent warning signal.
+              </p>
+              <button class="copy-button absolute bg-primary text-white px-3 py-1.5 rounded-button text-sm font-medium whitespace-nowrap flex items-center gap-2 shadow-lg" id="copy-button">
+                <div class="w-4 h-4 flex items-center justify-center">
+                  <i class="ri-file-copy-line text-sm"></i>
+                </div>
+                Copy
+              </button>
+            </div>
+
+            <!-- 图片 -->
+            <div class="map-container mt-4 flex justify-center">
+              <img
+                alt="Climate Change Map"
+                class="w-[700px] h-auto object-contain rounded-lg border border-gray-200"
+                src="https://i.imgur.com/v70cvyK.png"
+              />
+            </div>
+          </div>
+
+          <!-- 评分区 -->
+          <div class="bg-white rounded-lg shadow-sm p-4 pl-6">
+            <!-- Text Credibility -->
+            <div class="mb-4">
+              <h4 class="text-md font-medium text-gray-700 mb-2">Headline Credibility</h4>
+              <div class="mb-2">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-sm text-gray-600">Rate from -5 to 5</span>
+                  <span class="text-sm font-medium text-gray-800" id="text-value">0</span>
+                </div>
+                <input class="w-full h-2 rounded-full appearance-none cursor-pointer border border-gray-300" id="text-slider" max="5" min="-5" type="range" value="0"/>
+              </div>
+              <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">Why?</label>
+                <textarea class="w-[95%] p-3 border border-gray-300 rounded-lg resize-none focus:ring-2 focus:ring-primary focus:border-transparent focus:outline-none" rows="2" placeholder="Write your answer here"></textarea>
+              </div>
+            </div>
+
+            <!-- Map Credibility -->
+            <div class="mb-4">
+              <h4 class="text-md font-medium text-gray-700 mb-2">Map Credibility</h4>
+              <div class="mb-2">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-sm text-gray-600">Rate from -5 to 5</span>
+                  <span class="text-sm font-medium text-gray-800" id="map-value">0</span>
+                </div>
+                <input class="w-full h-2 rounded-full appearance-none cursor-pointer border border-gray-300" id="map-slider" max="5" min="-5" type="range" value="0"/>
+              </div>
+              <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">Why?</label>
+                <textarea class="w-[95%] p-3 border border-gray-300 rounded-lg resize-none focus:ring-2 focus:ring-primary focus:border-transparent focus:outline-none" rows="2" placeholder="Write your answer here"></textarea>
+              </div>
+            </div>
+
+            <!-- Agreement -->
+            <div>
+              <h4 class="text-md font-medium text-gray-700 mb-3">Agreement to the post</h4>
+              <div class="mb-4">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-sm text-gray-600">Rate from -5 to 5</span>
+                  <span class="text-sm font-medium text-gray-800" id="post-value">0</span>
+                </div>
+                <input class="w-full h-2 rounded-full appearance-none cursor-pointer border border-gray-300" id="post-slider" max="5" min="-5" type="range" value="0"/>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右侧留白以对齐结构 -->
+        <div class="w-[500px] p-6"></div>
+      </div>
+    </div>
+  </template>
+
+  <!-- Page 2: LLM_p1（按你的模板，含 AI chatbot 区） -->
+  <template id="tpl-LLM_p1">
+<div id="page-llmp1">
+
+<div class="flex min-h-screen justify-center gap-4 px-8 ml-12">
+<!-- Progress Section -->
+<div class="w-[280px] flex flex-col gap-4 mt-8">
+<div class="bg-white rounded-lg shadow-sm p-4">
+<h3 class="text-lg font-medium text-gray-800 mb-4">Your Progress</h3>
+<div class="flex flex-col gap-2">
+<a class="block" data-readdy="true" href="https://readdy.ai/home/72942811-3f53-4705-8fa2-d979bdff7c03/d5171b8d-e24b-4a55-b746-9d8b8280c213" target="_blank" rel="noopener">
+<div class="bg-gray-100 rounded p-3 text-sm text-gray-600 hover:bg-gray-200 transition-colors">
+Next Post
+</div>
+</a>
+</div>
+</div>
+</div>
+
+<!-- Main Content -->
+<div class="flex-1 max-w-4xl">
+<!-- Section 1: Content -->
+<div class="bg-white rounded-lg shadow-sm p-8 mb-2 mt-8">
+<div class="flex items-center gap-3 mb-6">
+<div class="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center">
+<i class="ri-user-3-line text-gray-600 text-xl"></i>
+</div>
+</div>
+<div class="relative mb-6" id="headline-container">
+<p class="text-gray-700 leading-relaxed text-xl font-['Helvetica']" id="headline-text">
+As global temperatures rise, extreme cold snaps and heatwaves are becoming more intense and unpredictable. Climate change isn’t just about warming — it’s about disruption.
+</p>
+<button class="copy-button absolute bg-primary text-white px-3 py-1.5 rounded-button text-sm font-medium whitespace-nowrap flex items-center gap-2 shadow-lg" id="copy-button">
+<div class="w-4 h-4 flex items-center justify-center">
+<i class="ri-file-copy-line text-sm"></i>
+</div>
+Copy
+</button>
+</div>
+
+<div class="map-container mt-4 flex justify-center">
+  <img
+    alt="Climate Change Map"
+    class="w-[700px] h-auto object-contain rounded-lg border border-gray-200"
+    src="https://i.imgur.com/G4Kofhu.png"
+  />
+</div>
+
+</div>
+<!-- Section 2: Credibility Assessment -->
+<div class="bg-white rounded-lg shadow-sm p-4">
+<!-- Text Credibility -->
+<div class="mb-4">
+<h4 class="text-md font-medium text-gray-700 mb-2">Headline Credibility</h4>
+<div class="mb-2">
+<div class="flex items-center justify-between mb-2">
+<span class="text-sm text-gray-600">Rate from -5 (Not Credible) to 5 (Highly Credible)</span>
+<span class="text-sm font-medium text-gray-800" id="text-value">0</span>
+</div>
+<div class="relative">
+<input class="w-full h-2 rounded-full appearance-none cursor-pointer border border-gray-300" id="text-slider" max="5" min="-5" type="range" value="0"/>
+</div>
+<div class="flex justify-between text-xs text-gray-500 mt-1">
+<span>-5</span>
+<span>0</span>
+<span>5</span>
+</div>
+</div>
+<div>
+<label class="block text-sm font-medium text-gray-700 mb-2">Why?</label>
+<textarea
+  data-field="text-why"
+  class="w-[95%] p-3 border border-gray-300 rounded-lg resize-none focus:ring-2 focus:ring-primary focus:border-transparent focus:outline-none"
+  placeholder="Write your answer here"
+  rows="2"></textarea>
+</div>
+</div>
+<!-- Map Credibility -->
+<div class="mb-4">
+<h4 class="text-md font-medium text-gray-700 mb-2">Map Credibility</h4>
+<div class="mb-2">
+<div class="flex items-center justify-between mb-2">
+<span class="text-sm text-gray-600">Rate from -5 (Not Credible) to 5 (Highly Credible)</span>
+<span class="text-sm font-medium text-gray-800" id="map-value">0</span>
+</div>
+<div class="relative">
+<input class="w-full h-2 rounded-full appearance-none cursor-pointer border border-gray-300" id="map-slider" max="5" min="-5" type="range" value="0"/>
+</div>
+<div class="flex justify-between text-xs text-gray-500 mt-1">
+<span>-5</span>
+<span>0</span>
+<span>5</span>
+</div>
+</div>
+<div>
+<label class="block text-sm font-medium text-gray-700 mb-2">Why?</label>
+<textarea
+  data-field="map-why"
+  class="w-[95%] p-3 border border-gray-300 rounded-lg resize-none focus:ring-2 focus:ring-primary focus:border-transparent focus:outline-none"
+  placeholder="Write your answer here"
+  rows="2"></textarea>
+</div>
+</div>
+<!-- Agreement -->
+<div>
+<h4 class="text-md font-medium text-gray-700 mb-3">Agreement to the post</h4>
+<div class="mb-4">
+<div class="flex items-center justify-between mb-2">
+<span class="text-sm text-gray-600">Rate from -5 (Strongly Disagree) to 5 (Highly Agree)</span>
+<span class="text-sm font-medium text-gray-800" id="post-value">0</span>
+</div>
+<div class="relative">
+<input class="w-full h-2 rounded-full appearance-none cursor-pointer border border-gray-300" id="post-slider" max="5" min="-5" type="range" value="0"/>
+</div>
+<div class="flex justify-between text-xs text-gray-500 mt-1">
+<span>-5</span>
+<span>0</span>
+<span>5</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+
+<!-- Section 4: Chatbot Sidebar -->
+<div class="w-[500px] bg-transparent p-6 overflow-y-auto overflow-x-visible sticky top-4 h-[calc(100vh-2rem)] ml-4">
+<h3 class="text-lg font-semibold text-gray-800 mb-6">AI Assistants</h3>
+<!-- General LLM Chatbots -->
+<div>
+<div class="space-y-3">
+
+  <div class="chatbot-item relative">
+<a href="https://chatgpt.com/g/g-68ad66d9b67481919b723020fe5c41a7-climap-analyst"
+   target="_blank"
+   class="flex items-center p-2 rounded-lg border border-gray-200 hover:border-primary cursor-pointer transition-colors w-[180px] no-underline">
+  <div class="w-8 h-8 flex items-center justify-center rounded-full mr-2">
+    <img src="https://upload.wikimedia.org/wikipedia/commons/1/13/ChatGPT-Logo.png"
+         alt="ChatGPT logo"
+         class="w-8 h-8 rounded-full object-contain"
+         loading="lazy" />
+  </div>
+  <div>
+    <div class="font-medium text-gray-800 text-sm">ChatGPT</div>
+    <div class="text-xs text-gray-500">Headline: 3 ; Map: 5</div>
+  </div>
+</a>
+
+<div class="chatbot-popup js-chatbot-popup top-0 bg-white border border-gray-200 rounded-lg shadow-lg p-4 w-96 z-10">
+  <p class="text-sm text-gray-600" data-typed>
+<strong>Headline credibility rating:</strong> 4 (Credible)<br><br>
+The headline captures an important point: climate change amplifies extremes, not just average warming. Scientific studies show that rising global temperatures increase the likelihood of heatwaves and can disrupt jet stream patterns, which sometimes contributes to extreme cold outbreaks. However, the phrasing “becoming more intense and unpredictable” is a bit broad — while the overall trend is well supported for heatwaves, the scientific consensus is less firm on direct links between climate change and cold snaps. <em>(In-house knowledge)</em><br><br>
+    <strong>Map credibility rating:</strong> 5 (Highly Credible)<br><br>
+The map uses reanalysis data from NOAA’s Global Forecast System (GFS), which integrates weather station, satellite, and ocean buoy data into physics-based climate models. This source is widely used in operational meteorology and climate science. <em>(In-house knowledge)</em><br><br>
+
+  </p>
+</div>
+</div>
+
+<div class="chatbot-item relative">
+<a href="https://gemini.google.com/gem/5d12b209f592" target="_blank" class="flex items-center p-2 rounded-lg border border-gray-200 hover:border-primary cursor-pointer transition-colors w-[180px] no-underline">
+  <div class="w-8 h-8 flex items-center justify-center rounded-full mr-2">
+    <img src="https://helios-i.mashable.com/imagery/articles/00zEnhbB6mXQs8x5yXw38bT/images-2.fit_lim.size_376x.png"
+         alt="Gemini logo"
+         class="w-8 h-8 rounded-full object-contain"
+         loading="lazy" />
+  </div>
+  <div>
+    <div class="font-medium text-gray-800 text-sm">Gemini</div>
+    <div class="text-xs text-gray-500">Headline: 3 ; Map: 4</div>
+  </div>
+</a>
+
+<div class="chatbot-popup js-chatbot-popup top-0 bg-white border border-gray-200 rounded-lg shadow-lg p-4 w-96 z-10">
+<p class="text-sm text-gray-600" data-typed>
+<strong>Map credibility rating:</strong> 5 (Highly Credible)<br><br>
+The map uses reanalysis data from NOAA’s Global Forecast System (GFS), which integrates weather station, satellite, and ocean buoy data into physics-based climate models. This source is widely used in operational meteorology and climate science. <em>(In-house knowledge)</em><br><br>
+  <strong>Map credibility rating:</strong> 3 (Mostly Credible)<br><br>
+The map is based on modeled scenarios of sea-level rise, which rely on uncertain factors like ice sheet melt rates and emissions trajectories. While useful for illustrating potential risks, it should not be interpreted as a prediction of exact timing or magnitude. <em>(In-house knowledge)</em><br><br>
+</div>
+</div>
+
+</div>
+</div>
+
+</div>
+</div>
+
+<!-- 覆盖层（放大图） -->
+<div class="map-overlay" id="map-overlay">
+  <img alt="Enlarged Map" id="overlay-image" src=""/>
+</div>
+
+</div>
+</template>
+
+  <!-- 全局 Overlay（两页共享） -->
+  <div class="map-overlay" id="global-map-overlay" style="display:none">
+    <img id="global-overlay-image" alt="Enlarged Map" src=""/>
+  </div>
+
+  <!-- App Script -->
+  <script type="module">
+    const app = document.getElementById('app');
+
+    const pages = {
+      'Before_LL1': document.getElementById('tpl-Before_LL1'),
+      'LLM_p1':     document.getElementById('tpl-LLM_p1'),
+    };
+
+    function mountTemplate(tpl){
+      app.innerHTML = '';
+      const node = tpl.content.cloneNode(true);
+      app.appendChild(node);
+      bindNavigation(app);
+      afterMount(app);
+    }
+
+    function showPage(name){
+      const tpl = pages[name];
+      if(!tpl) return;
+      sessionStorage.setItem('currentPage', name);
+      mountTemplate(tpl);
+    }
+
+    /* ---- 页面装载后绑定通用交互 ---- */
+    function afterMount(root){
+      wireSliders(root);
+      attachCopyPopups(root);
+      attachImageOverlay(root);
+      attachChatbotPopupFixed(root);
+      attachChatbotPopupTyping(root);  // 保留富文本逐字打字
+    }
+
+    /* 滑块数值同步 */
+    function wireSliders(root){
+      const pairs = [
+        ['#text-slider', '#text-value'],
+        ['#map-slider',  '#map-value'],
+        ['#post-slider', '#post-value'],
+      ];
+      pairs.forEach(([sid, vid]) => {
+        const s = root.querySelector(sid);
+        const v = root.querySelector(vid);
+        if (!s || !v) return;
+        const render = () => { v.textContent = s.value; };
+        render();
+        s.addEventListener('input', render);
+        s.addEventListener('change', render);
+      });
+    }
+
+    /* 选中文本复制 */
+    function attachCopyPopups(root){
+      root.querySelectorAll('#headline-container').forEach(container=>{
+        const textEl = container.querySelector('#headline-text');
+        const btn    = container.querySelector('#copy-button');
+        if(!textEl || !btn) return;
+
+        let selectedText = '';
+
+        textEl.addEventListener('mouseup', () => {
+          const sel = window.getSelection();
+          if (!sel || !sel.toString().trim() || !textEl.contains(sel.anchorNode)) {
+            btn.classList.remove('show'); return;
+          }
+          selectedText = sel.toString().trim();
+          const rect  = sel.getRangeAt(0).getBoundingClientRect();
+          const crect = container.getBoundingClientRect();
+          btn.style.left = (rect.left - crect.left + rect.width/2 - 30) + 'px';
+          btn.style.top  = (rect.top  - crect.top  - 40) + 'px';
+          btn.classList.add('show');
+        });
+
+        btn.addEventListener('click', () => {
+          if (!selectedText) return;
+          navigator.clipboard.writeText(selectedText).then(()=>{
+            btn.innerHTML = '<div class="w-4 h-4 flex items-center justify-center"><i class="ri-check-line text-sm"></i></div>Copied!';
+            setTimeout(()=>{
+              btn.innerHTML = '<div class="w-4 h-4 flex items-center justify-center"><i class="ri-file-copy-line text-sm"></i></div>Copy';
+              btn.classList.remove('show');
+            }, 1200);
+          });
+        });
+
+        document.addEventListener('click', (e)=>{
+          if (!container.contains(e.target) && !btn.contains(e.target)) {
+            btn.classList.remove('show');
+          }
+        });
+      });
+    }
+
+    /* 图片放大 Overlay（每页自己的 #map-overlay 优先；否则用全局） */
+    function attachImageOverlay(root) {
+      const localOverlay    = root.querySelector('#map-overlay');
+      const localOverlayImg = root.querySelector('#overlay-image');
+
+      const overlay    = localOverlay || document.getElementById('global-map-overlay');
+      const overlayImg = localOverlayImg || document.getElementById('global-overlay-image');
+      if (!overlay || !overlayImg) return;
+
+      root.querySelectorAll('.map-container img').forEach(img => {
+        img.addEventListener('click', () => {
+          overlayImg.src = img.src;
+          overlay.classList.add('show');
+          overlay.style.display = 'flex';
+        });
+        // 右键复制图片到剪贴板（支持的浏览器）
+        img.addEventListener('contextmenu', (e)=>{
+          e.preventDefault();
+          try{
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = img.naturalWidth;
+            canvas.height = img.naturalHeight;
+            ctx.drawImage(img, 0, 0);
+            canvas.toBlob(function(blob) {
+              const item = new ClipboardItem({ 'image/png': blob });
+              navigator.clipboard.write([item]);
+            });
+          }catch(err){}
+        });
+      });
+      overlay.addEventListener('click', () => {
+        overlay.classList.remove('show');
+        overlay.style.display = 'none';
+      });
+    }
+
+    /* 导航：支持 data-goto，或文字匹配 Next Post（保险） */
+    function bindNavigation(root){
+      // data-goto
+      root.querySelectorAll('[data-goto]').forEach(btn=>{
+        btn.addEventListener('click', (e)=>{
+          e.preventDefault?.();
+          const target = btn.getAttribute('data-goto');
+          if (target) showPage(target);
+        });
+      });
+
+      // 文字匹配 "Next Post"（仅当不含 href 或没有 data-goto）
+      root.querySelectorAll('a,button,div').forEach(el=>{
+        const txt = (el.textContent || '').trim();
+        if (/^next\s+post$/i.test(txt) && !el.getAttribute('data-goto')) {
+          el.addEventListener('click', (e)=>{
+            // 如果是 LLM_p1 左侧的外链，让它正常新开；其它情况跳 LLM_p1
+            const isExternal = el.closest('a[href]');
+            if (!isExternal){
+              e.preventDefault?.();
+              showPage('LLM_p1');
+            }
+          });
+        }
+      });
+    }
+
+    /* ====== Chatbot 弹窗：定位 + 逐字打字（保留 HTML） ====== */
+
+    // 1) 弹窗定位（fixed），自动避开屏幕边界
+    function attachChatbotPopupFixed(root){
+      root.querySelectorAll('.chatbot-item').forEach(item=>{
+        const trigger = item.querySelector('.flex.items-center.p-2, a.flex.items-center.p-2') || item.querySelector('a');
+        const popup   = item.querySelector('.js-chatbot-popup') || item.querySelector('.chatbot-popup');
+        if(!trigger || !popup) return;
+
+        const show = ()=>{
+          // 初始不可见，先渲染到屏幕外计算尺寸
+          popup.classList.remove('is-visible');
+          popup.style.left = '-9999px';
+          popup.style.top  = '-9999px';
+          popup.style.display = 'block';
+
+          const r  = trigger.getBoundingClientRect();
+          const vw = window.innerWidth, vh = window.innerHeight;
+          const pw = popup.offsetWidth,  ph = popup.offsetHeight;
+
+          let top  = r.top;
+          let left = r.right + 16;
+
+          if (left + pw > vw - 8) {
+            left = Math.max(8, r.left - pw - 16);
+          }
+          if (top + ph > vh - 8) {
+            top = Math.max(8, vh - ph - 8);
+          }
+
+          popup.style.top  = `${top}px`;
+          popup.style.left = `${left}px`;
+          popup.classList.add('is-visible');
+        };
+
+        const hide = ()=>{
+          popup.classList.remove('is-visible');
+          // 不立即 display:none，避免打字状态被销毁；仅当需要时再隐藏
+        };
+
+        item.addEventListener('mouseenter', show);
+        item.addEventListener('mouseleave', hide);
+        // 移动端点击可用（轻触显示/隐藏）
+// 只在“非链接点击”时切换弹窗；点击链接让浏览器正常打开
+item.addEventListener('click', (e)=>{
+  const isLinkClick = e.target.closest('a[href]');
+  if (isLinkClick) return;        // 放行 <a> 跳转（含 target="_blank"）
+  e.preventDefault();
+  popup.classList.contains('is-visible') ? hide() : show();
+});
+
+      });
+    }
+
+    // 2) 逐字打字（保留标签样式）
+    function attachChatbotPopupTyping(root){
+      const TOTAL_MS = 5000;   // 全文时间
+      const MIN_INTERVAL = 12; // 最小间隔
+      const PRE_DELAY = 200;   // 显示前延迟
+
+      root.querySelectorAll('.chatbot-item').forEach(item=>{
+        const popup = item.querySelector('.chatbot-popup');
+        if(!popup) return;
+        const p = popup.querySelector('[data-typed]') || popup.querySelector('p');
+        if(!p) return;
+
+        // 缓存原始 HTML
+        const fullHTML = (p.innerHTML || '').trim();
+        p.dataset.fullhtml = fullHTML;
+
+        let delayTimer = null, typeTimer = null;
+
+        function startTyping(){
+          clearTimeout(delayTimer); clearInterval(typeTimer);
+          p.innerHTML = '';
+          p.classList.add('typing-caret');
+
+          delayTimer = setTimeout(()=>{
+            // 用 <template> 解析保留结构
+            const tpl = document.createElement('template');
+            tpl.innerHTML = p.dataset.fullhtml || '';
+            const srcFrag = tpl.content;
+            const dstFrag = srcFrag.cloneNode(true);
+
+            const srcWalker = document.createTreeWalker(srcFrag, NodeFilter.SHOW_TEXT, null);
+            const dstWalker = document.createTreeWalker(dstFrag, NodeFilter.SHOW_TEXT, null);
+            const pairs = [];
+            let s, d, totalChars = 0;
+            while ((s = srcWalker.nextNode()) && (d = dstWalker.nextNode())){
+              const val = s.nodeValue;
+              pairs.push({src: val, dst: d});
+              d.nodeValue = '';
+              totalChars += val.length;
+            }
+
+            // 先挂空结构以应用样式
+            p.appendChild(dstFrag);
+
+            const interval = Math.max(MIN_INTERVAL, Math.floor(TOTAL_MS / Math.max(1,totalChars)));
+            let i = 0, j = 0;
+            typeTimer = setInterval(()=>{
+              if (i >= pairs.length){
+                clearInterval(typeTimer);
+                p.classList.remove('typing-caret');
+                return;
+              }
+              const {src, dst} = pairs[i];
+              dst.nodeValue = src.slice(0, j+1);
+              j++;
+              if (j >= src.length){ i++; j = 0; }
+            }, interval);
+          }, PRE_DELAY);
+        }
+
+        function resetTyping(){
+          clearTimeout(delayTimer); clearInterval(typeTimer);
+          p.innerHTML = ''; // 不直接恢复 fullHTML，保持下次 hover 再打字
+          p.classList.remove('typing-caret');
+        }
+
+        // 在弹窗显示时启动打字；隐藏时重置
+        item.addEventListener('mouseenter', startTyping);
+        item.addEventListener('mouseleave', resetTyping);
+        // 点击开启/关闭时也触发
+        item.addEventListener('click', (e)=>{
+          const visible = popup.classList.contains('is-visible');
+          if (visible) startTyping(); else resetTyping();
+        });
+      });
+    }
+
+    /* 启动：默认进入 Before_LL1 */
+    showPage('Before_LL1');
+  </script>
+</body>
+</html>
